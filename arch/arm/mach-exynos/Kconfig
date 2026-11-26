@@ -1757,14 +1757,15 @@ config GPS_BRCM_475X
 	bool "BRCM_475X_CHIPSET"
 	default n
 
+config BT_BCM4330
+    bool "Enable BCM4330 driver"
+    depends on RFKILL=y
+    default n
+
 if BT
 config BT_CSR8811
-	bool "Enable CSR8811 driver"
-	default n
-
-config BT_BCM4330
-	bool "Enable BCM4330 driver"
-	default n
+    bool "Enable CSR8811 driver"
+    default n
 
 config BT_BCM4334
 	bool "Enable BCM4334 driver"
