@@ -385,6 +385,15 @@
 		CALL(sys_syncfs)
 		CALL(sys_sendmmsg)
 /* 375 */	CALL(sys_setns)
+	CALL(sys_ni_syscall)	/* 376 */
+	CALL(sys_ni_syscall)	/* 377 */
+	CALL(sys_ni_syscall)	/* 378 */
+	CALL(sys_ni_syscall)	/* 379 */
+/* 380 */	CALL(sys_ni_syscall)
+	CALL(sys_ni_syscall)	/* 381 */
+	CALL(sys_ni_syscall)	/* 382 */
+	CALL(sys_ni_syscall)	/* 383 */
+/* 384 */	CALL(sys_getrandom)
 #ifndef syscalls_counted
 .equ syscalls_padding, ((NR_syscalls + 3) & ~3) - NR_syscalls
 #define syscalls_counted
