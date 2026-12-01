@@ -261,7 +261,7 @@ static long seccomp_attach_filter(struct sock_fprog *fprog)
 	 * This avoids scenarios where unprivileged tasks can affect the
 	 * behavior of privileged children.
 	 */
-	if (!current->no_new_privs &&
+	if (!task_no_new_privs(current) &&
 	    security_real_capable_noaudit(current, current_user_ns(),
 				     CAP_SYS_ADMIN) != 0)
 		return -EACCES;
