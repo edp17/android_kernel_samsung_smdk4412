@@ -343,18 +343,15 @@ static inline void seccomp_sync_threads(void)
 		 * equivalent (see ptrace_may_access), it is safe to
 		 * allow one thread to transition the other.
 		 */
-		if (thread->seccomp.mode == SECCOMP_MODE_DISABLED) {
-			/*
-			 * Don't let an unprivileged task work around
-			 * the no_new_privs restriction by creating
-			 * a thread that sets it up, enters seccomp,
-			 * then dies.
-			 */
-			if (task_no_new_privs(caller))
-				task_set_no_new_privs(thread);
+		/*
+		 * Propagate no_new_privs to every synchronised thread,
+		 * including threads already running seccomp filters.
+		 */
+		if (task_no_new_privs(caller))
+		    task_set_no_new_privs(thread);
 
-			seccomp_assign_mode(thread, SECCOMP_MODE_FILTER);
-		}
+		if (thread->seccomp.mode == SECCOMP_MODE_DISABLED)
+		    seccomp_assign_mode(thread, SECCOMP_MODE_FILTER);
 	}
 }
 
