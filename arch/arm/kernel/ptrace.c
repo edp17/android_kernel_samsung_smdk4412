@@ -14,6 +14,7 @@
 #include <linux/mm.h>
 #include <linux/smp.h>
 #include <linux/ptrace.h>
+#include <linux/seccomp.h>
 #include <linux/user.h>
 #include <linux/security.h>
 #include <linux/init.h>
@@ -929,9 +930,9 @@ asmlinkage int syscall_trace(int why, struct pt_regs *regs, int scno)
 	unsigned long ip;
 
 	if (!test_thread_flag(TIF_SYSCALL_TRACE))
-		return scno;
+		goto check_seccomp;
 	if (!(current->ptrace & PT_PTRACED))
-		return scno;
+		goto check_seccomp;
 
 	/*
 	 * Save IP.  IP is used to denote syscall entry/exit:
@@ -956,6 +957,14 @@ asmlinkage int syscall_trace(int why, struct pt_regs *regs, int scno)
 		current->exit_code = 0;
 	}
 	regs->ARM_ip = ip;
+	scno = current_thread_info()->syscall;
 
-	return current_thread_info()->syscall;
+check_seccomp:
+	if (why == 0) {
+		current_thread_info()->syscall = scno;
+		if (scno == -1 || secure_computing(scno) == -1)
+			return -1;
+	}
+
+	return scno;
 }

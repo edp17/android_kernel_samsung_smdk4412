@@ -433,17 +433,11 @@ ENTRY(vector_swi)
 	ldr	r10, [tsk, #TI_FLAGS]		@ check for syscall tracing
 	stmdb	sp!, {r4, r5}			@ push fifth and sixth args
 
-#ifdef CONFIG_SECCOMP
-	tst	r10, #_TIF_SECCOMP
-	beq	1f
-	mov	r0, scno
-	bl	__secure_computing	
-	add	r0, sp, #S_R0 + S_OFF		@ pointer to regs
-	ldmia	r0, {r0 - r3}			@ have to reload r0 - r3
-1:
-#endif
 
-	tst	r10, #_TIF_SYSCALL_TRACE		@ are we tracing syscalls?
+	tst	r10, #_TIF_SYSCALL_TRACE
+#ifdef CONFIG_SECCOMP
+	tsteq	r10, #_TIF_SECCOMP
+#endif
 	bne	__sys_trace
 
 	cmp	scno, #NR_syscalls		@ check upper syscall limit
@@ -467,14 +461,22 @@ __sys_trace:
 	add	r1, sp, #S_OFF
 	mov	r0, #0				@ trace entry [IP = 0]
 	bl	syscall_trace
+	cmn	r0, #1
+	beq	__sys_trace_skip
 
 	adr	lr, BSYM(__sys_trace_return)	@ return address
 	mov	scno, r0			@ syscall number (possibly new)
 	add	r1, sp, #S_R0 + S_OFF		@ pointer to regs
 	cmp	scno, #NR_syscalls		@ check upper syscall limit
-	ldmccia	r1, {r0 - r3}			@ have to reload r0 - r3
-	ldrcc	pc, [tbl, scno, lsl #2]		@ call sys_* routine
-	b	2b
+	bcs	2b
+	ldmia	r1, {r0 - r5}			@ reload all syscall arguments
+	stmia	sp, {r4, r5}			@ update stacked arguments
+	ldr	pc, [tbl, scno, lsl #2]
+
+__sys_trace_skip:
+	add	sp, sp, #S_OFF			@ discard stacked arguments
+	mov	why, #0				@ syscall was not executed
+	b	ret_slow_syscall		@ preserve saved return value
 
 __sys_trace_return:
 	str	r0, [sp, #S_R0 + S_OFF]!	@ save returned r0
