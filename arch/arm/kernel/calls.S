@@ -392,7 +392,7 @@
 /* 380 */	CALL(sys_ni_syscall)
 	CALL(sys_ni_syscall)	/* 381 */
 	CALL(sys_ni_syscall)	/* 382 */
-	CALL(sys_ni_syscall)	/* 383 */
+	CALL(sys_seccomp)       /* 383 */
 /* 384 */	CALL(sys_getrandom)
 #ifndef syscalls_counted
 .equ syscalls_padding, ((NR_syscalls + 3) & ~3) - NR_syscalls
