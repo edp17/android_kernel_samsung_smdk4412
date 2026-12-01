@@ -60,6 +60,7 @@ static struct vfsmount *shm_mnt;
 #include <linux/highmem.h>
 #include <linux/seq_file.h>
 #include <linux/magic.h>
+#include <linux/fcntl.h>
 
 #include <asm/uaccess.h>
 #include <asm/div64.h>
@@ -775,6 +776,12 @@ static int shmem_setattr(struct dentry *dentry, struct iattr *attr)
 		loff_t oldsize = inode->i_size;
 		loff_t newsize = attr->ia_size;
 		struct page *page = NULL;
+		unsigned int seals = SHMEM_I(inode)->seals;
+
+		/* Protected by inode->i_mutex. */
+		if ((newsize < oldsize && (seals & F_SEAL_SHRINK)) ||
+		    (newsize > oldsize && (seals & F_SEAL_GROW)))
+			return -EPERM;
 
 		if (newsize < oldsize) {
 			/*
@@ -1641,6 +1648,7 @@ static struct inode *shmem_get_inode(struct super_block *sb, const struct inode 
 		info = SHMEM_I(inode);
 		memset(info, 0, (char *)inode - (char *)info);
 		spin_lock_init(&info->lock);
+		info->seals = F_SEAL_SEAL;
 		info->flags = flags & VM_NORESERVE;
 		INIT_LIST_HEAD(&info->swaplist);
 		INIT_LIST_HEAD(&info->xattr_list);
@@ -1701,8 +1709,19 @@ shmem_write_begin(struct file *file, struct address_space *mapping,
 			struct page **pagep, void **fsdata)
 {
 	struct inode *inode = mapping->host;
+	struct shmem_inode_info *info = SHMEM_I(inode);
 	pgoff_t index = pos >> PAGE_CACHE_SHIFT;
+
 	*pagep = NULL;
+
+	/* The caller holds inode->i_mutex. */
+	if (info->seals & F_SEAL_WRITE)
+		return -EPERM;
+
+	if ((info->seals & F_SEAL_GROW) &&
+	    pos + len > inode->i_size)
+		return -EPERM;
+
 	return shmem_getpage(inode, index, pagep, SGP_WRITE, NULL);
 }
 
