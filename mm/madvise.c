@@ -227,9 +227,18 @@ static long madvise_remove(struct vm_area_struct *vma,
 	 * hence the vma's reference to the file) can go away as soon as
 	 * we drop mmap_sem.
 	 */
+	/*
+	 * Keep a writable mapping reservation while mmap_sem is
+	 * dropped, so write sealing cannot race with hole punching.
+	 */
+	error = mapping_map_writable(mapping);
+	if (error)
+		return error;
+
 	get_file(f);
 	up_read(&current->mm->mmap_sem);
 	error = vmtruncate_range(mapping->host, offset, endoff);
+	mapping_unmap_writable(mapping);
 	fput(f);
 	down_read(&current->mm->mmap_sem);
 	return error;
