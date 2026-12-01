@@ -639,7 +639,7 @@ struct address_space {
 	struct inode		*host;		/* owner: inode, block_device */
 	struct radix_tree_root	page_tree;	/* radix tree of all pages */
 	spinlock_t		tree_lock;	/* and lock protecting it */
-	unsigned int		i_mmap_writable;/* count VM_SHARED mappings */
+	atomic_t		i_mmap_writable;/* count VM_SHARED mappings */
 	struct prio_tree_root	i_mmap;		/* tree of private and shared mappings */
 	struct list_head	i_mmap_nonlinear;/*list VM_NONLINEAR mappings */
 	struct mutex		i_mmap_mutex;	/* protect tree, count, list */
@@ -722,7 +722,49 @@ static inline int mapping_mapped(struct address_space *mapping)
  */
 static inline int mapping_writably_mapped(struct address_space *mapping)
 {
-	return mapping->i_mmap_writable != 0;
+	return atomic_read(&mapping->i_mmap_writable) > 0;
+}
+
+/*
+ * Positive values count writable mappings.
+ * Negative values prohibit new writable mappings.
+ */
+static inline int mapping_map_writable(struct address_space *mapping)
+{
+	atomic_t *counter = &mapping->i_mmap_writable;
+	int count;
+
+	do {
+		count = atomic_read(counter);
+		if (count < 0)
+			return -EPERM;
+	} while (atomic_cmpxchg(counter, count, count + 1) != count);
+
+	return 0;
+}
+
+static inline void mapping_unmap_writable(struct address_space *mapping)
+{
+	atomic_dec(&mapping->i_mmap_writable);
+}
+
+static inline int mapping_deny_writable(struct address_space *mapping)
+{
+	atomic_t *counter = &mapping->i_mmap_writable;
+	int count;
+
+	do {
+		count = atomic_read(counter);
+		if (count > 0)
+			return -EBUSY;
+	} while (atomic_cmpxchg(counter, count, count - 1) != count);
+
+	return 0;
+}
+
+static inline void mapping_allow_writable(struct address_space *mapping)
+{
+	atomic_inc(&mapping->i_mmap_writable);
 }
 
 /*
