@@ -2583,6 +2583,170 @@ static int shmem_show_options(struct seq_file *seq, struct vfsmount *vfs)
 	shmem_show_mpol(seq, sbinfo->mpol);
 	return 0;
 }
+
+#define SHMEM_PIN_BATCH 16
+#define SHMEM_PIN_LAST_SCAN 4
+
+/*
+ * Scan the legacy shmem radix tree without taking additional
+ * references to its pages. tree_lock protects page-tree entries
+ * while their reference counts and indexes are inspected.
+ */
+static int shmem_scan_pins(struct address_space *mapping)
+{
+	void *entries[SHMEM_PIN_BATCH];
+	pgoff_t index = 0;
+	unsigned int nr, i;
+	struct page *page;
+
+	for (;;) {
+		spin_lock_irq(&mapping->tree_lock);
+
+		nr = radix_tree_gang_lookup(&mapping->page_tree,
+					    entries, index,
+					    SHMEM_PIN_BATCH);
+
+		if (!nr) {
+			spin_unlock_irq(&mapping->tree_lock);
+			return 0;
+		}
+
+		for (i = 0; i < nr; i++) {
+			page = entries[i];
+
+			if (page_count(page) - page_mapcount(page) != 1) {
+				spin_unlock_irq(&mapping->tree_lock);
+				return -EBUSY;
+			}
+		}
+
+		page = entries[nr - 1];
+
+		if (page->index == (pgoff_t)-1) {
+			spin_unlock_irq(&mapping->tree_lock);
+			return 0;
+		}
+
+		index = page->index + 1;
+
+		spin_unlock_irq(&mapping->tree_lock);
+
+		cond_resched();
+	}
+}
+
+/*
+ * The caller must already have prohibited new writable mappings
+ * and must hold inode->i_mutex.
+ */
+static int shmem_wait_for_pins(struct address_space *mapping)
+{
+	int scan;
+
+	lru_add_drain_all();
+
+	for (scan = 0; scan <= SHMEM_PIN_LAST_SCAN; scan++) {
+		if (!shmem_scan_pins(mapping))
+			return 0;
+
+		if (scan == SHMEM_PIN_LAST_SCAN)
+			break;
+
+		if (schedule_timeout_killable(
+				(HZ << (scan + 1)) / 200))
+			break;
+	}
+
+	return -EBUSY;
+}
+
+#define F_ALL_SEALS (F_SEAL_SEAL | \
+		     F_SEAL_SHRINK | \
+		     F_SEAL_GROW | \
+		     F_SEAL_WRITE)
+
+static int shmem_add_seals(struct file *file, unsigned int seals)
+{
+	struct inode *inode;
+	struct shmem_inode_info *info;
+	int error;
+
+	if (file->f_op != &shmem_file_operations)
+		return -EINVAL;
+
+	if (!(file->f_mode & FMODE_WRITE))
+		return -EPERM;
+
+	if (seals & ~(unsigned int)F_ALL_SEALS)
+		return -EINVAL;
+
+	inode = file->f_path.dentry->d_inode;
+	info = SHMEM_I(inode);
+
+	mutex_lock(&inode->i_mutex);
+
+	if (info->seals & F_SEAL_SEAL) {
+		error = -EPERM;
+		goto unlock;
+	}
+
+	if ((seals & F_SEAL_WRITE) &&
+	    !(info->seals & F_SEAL_WRITE)) {
+
+		error = mapping_deny_writable(file->f_mapping);
+		if (error)
+			goto unlock;
+
+		error = shmem_wait_for_pins(file->f_mapping);
+		if (error) {
+			mapping_allow_writable(file->f_mapping);
+			goto unlock;
+		}
+	}
+
+	info->seals |= seals;
+	error = 0;
+
+unlock:
+	mutex_unlock(&inode->i_mutex);
+	return error;
+}
+
+static int shmem_get_seals(struct file *file)
+{
+	struct inode *inode;
+	int seals;
+
+	if (file->f_op != &shmem_file_operations)
+		return -EINVAL;
+
+	inode = file->f_path.dentry->d_inode;
+
+	mutex_lock(&inode->i_mutex);
+	seals = SHMEM_I(inode)->seals;
+	mutex_unlock(&inode->i_mutex);
+
+	return seals;
+}
+
+long shmem_fcntl(struct file *file, unsigned int cmd,
+		 unsigned long arg)
+{
+	switch (cmd) {
+	case F_ADD_SEALS:
+		if (arg > UINT_MAX)
+			return -EINVAL;
+
+		return shmem_add_seals(file, arg);
+
+	case F_GET_SEALS:
+		return shmem_get_seals(file);
+
+	default:
+		return -EINVAL;
+	}
+}
+
 #endif /* CONFIG_TMPFS */
 
 static void shmem_put_super(struct super_block *sb)

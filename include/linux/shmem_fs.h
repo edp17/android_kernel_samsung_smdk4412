@@ -51,6 +51,17 @@ static inline struct shmem_inode_info *SHMEM_I(struct inode *inode)
  * Functions in mm/shmem.c called directly from elsewhere:
  */
 extern int init_tmpfs(void);
+
+#ifdef CONFIG_TMPFS
+extern long shmem_fcntl(struct file *file, unsigned int cmd,
+		       unsigned long arg);
+#else
+static inline long shmem_fcntl(struct file *file, unsigned int cmd,
+			      unsigned long arg)
+{
+	return -EINVAL;
+}
+#endif
 extern int shmem_fill_super(struct super_block *sb, void *data, int silent);
 extern struct file *shmem_file_setup(const char *name,
 					loff_t size, unsigned long flags);
