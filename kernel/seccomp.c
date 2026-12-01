@@ -596,9 +596,11 @@ int __secure_computing(int this_syscall)
 		ret &= SECCOMP_RET_ACTION;
 		switch (ret) {
 		case SECCOMP_RET_ERRNO:
-			/* Set the low-order 16-bits as a errno. */
-			syscall_set_return_value(current, task_pt_regs(current),
-						 -data, 0);
+		    /* Set low-order bits as an errno, capped at MAX_ERRNO. */
+		    if (data > MAX_ERRNO)
+		        data = MAX_ERRNO;
+		    syscall_set_return_value(current, task_pt_regs(current),
+		                             -data, 0);
 			goto skip;
 		case SECCOMP_RET_TRAP:
 			/* Show the handler the original registers. */
